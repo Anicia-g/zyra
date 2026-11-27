@@ -1,0 +1,42 @@
+# Environment secrets
+.env*
+!.env.example
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Java / Maven
+target/
+*.class
+
+# Frontend
+node_modules/
+dist/
+.next/
+
+# Python
+__pycache__/
+venv/
+.venv/
+
+# Logs
+*.log
+
+# Private keys and keystores
+*.pem
+*.key
+*.jks
+*.p12
+*.pfx
+
+# Database backups
+*.dump
+*.bak
+*.sql.gz
+*.backup
+backups/
+db-dumps/

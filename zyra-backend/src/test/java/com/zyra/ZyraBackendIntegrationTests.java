@@ -1,0 +1,1013 @@
+package com.zyra;
+
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
+
+import com.zyra.guard.TestDatabaseSafetyGuard;
+import com.zyra.repository.CommentRepository;
+import com.zyra.repository.FollowRepository;
+import com.zyra.repository.LikeRepository;
+import com.zyra.repository.NotificationRepository;
+import com.zyra.repository.PostRepository;
+import com.zyra.repository.UserRepository;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@Import(TestDatabaseSafetyGuard.class)
+class ZyraBackendIntegrationTests {
+
+    @Autowired
+    private WebApplicationContext webApplicationContext;
+
+    private MockMvc mockMvc;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PostRepository postRepository;
+
+    @Autowired
+    private LikeRepository likeRepository;
+
+    @Autowired
+    private CommentRepository commentRepository;
+
+    @Autowired
+    private FollowRepository followRepository;
+
+    @Autowired
+    private NotificationRepository notificationRepository;
+
+    @BeforeEach
+    void setup() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(SecurityMockMvcConfigurers.springSecurity())
+                .build();
+        notificationRepository.deleteAll();
+        commentRepository.deleteAll();
+        likeRepository.deleteAll();
+        followRepository.deleteAll();
+        postRepository.deleteAll();
+        userRepository.deleteAll();
+    }
+
+    private String registerAndLogin(String username, String email, String password, String displayName) throws Exception {
+        String registerJson = """
+            {
+                "username": "%s",
+                "email": "%s",
+                "password": "%s",
+                "displayName": "%s"
+            }
+            """.formatted(username, email, password, displayName);
+
+        mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(registerJson))
+                .andExpect(status().isCreated());
+
+        String loginJson = """
+            {
+                "username": "%s",
+                "password": "%s"
+            }
+            """.formatted(username, password);
+
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(loginJson))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode node = objectMapper.readTree(loginResult.getResponse().getContentAsString());
+        return node.get("token").asText();
+    }
+
+    private String getUserId(String username) {
+        return userRepository.findByUsername(username).orElseThrow().getId().toString();
+    }
+
+    // ==========================================
+    // 1. AUTHENTICATION & SECURITY TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Authentication and Security")
+    class AuthTests {
+
+        @Test
+        @DisplayName("Register and Login successfully")
+        void registerAndLoginSuccess() throws Exception {
+            String token = registerAndLogin("alice", "alice@zyra.com", "password123", "Alice Doe");
+            org.junit.jupiter.api.Assertions.assertNotNull(token);
+        }
+
+        @Test
+        @DisplayName("Register duplicate username returns 409 Conflict")
+        void duplicateUsernameReturns409() throws Exception {
+            registerAndLogin("bob", "bob@zyra.com", "password123", "Bob Smith");
+
+            String duplicateUsername = """
+                {
+                    "username": "bob",
+                    "email": "different@zyra.com",
+                    "password": "password123",
+                    "displayName": "Bob Two"
+                }
+                """;
+
+            mockMvc.perform(post("/api/auth/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(duplicateUsername))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("Username already exists"));
+        }
+
+        @Test
+        @DisplayName("Register duplicate email returns 409 Conflict")
+        void duplicateEmailReturns409() throws Exception {
+            registerAndLogin("charlie", "charlie@zyra.com", "password123", "Charlie Brown");
+
+            String duplicateEmail = """
+                {
+                    "username": "charlie2",
+                    "email": "charlie@zyra.com",
+                    "password": "password123",
+                    "displayName": "Charlie Two"
+                }
+                """;
+
+            mockMvc.perform(post("/api/auth/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(duplicateEmail))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("Email already exists"));
+        }
+
+        @Test
+        @DisplayName("Register with invalid fields returns 400 Bad Request")
+        void registerValidationFails() throws Exception {
+            String invalidJson = """
+                {
+                    "username": "ab",
+                    "email": "not-an-email",
+                    "password": "short",
+                    "displayName": ""
+                }
+                """;
+
+            mockMvc.perform(post("/api/auth/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(invalidJson))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Validation failed"))
+                    .andExpect(jsonPath("$.errors.username").exists())
+                    .andExpect(jsonPath("$.errors.email").exists())
+                    .andExpect(jsonPath("$.errors.password").exists())
+                    .andExpect(jsonPath("$.errors.displayName").exists());
+        }
+
+        @Test
+        @DisplayName("Login with invalid credentials returns 401 Unauthorized")
+        void loginInvalidCredentials() throws Exception {
+            registerAndLogin("dave", "dave@zyra.com", "password123", "Dave K");
+
+            String wrongPass = """
+                {
+                    "username": "dave",
+                    "password": "wrongpassword"
+                }
+                """;
+
+            mockMvc.perform(post("/api/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(wrongPass))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.message").value("Invalid username or password"));
+        }
+
+        @Test
+        @DisplayName("Unauthenticated request to protected endpoint returns 401 Unauthorized")
+        void unauthenticatedAccessProtectedReturns401() throws Exception {
+            mockMvc.perform(get("/api/feed"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.message").value("Unauthorized"));
+        }
+
+        @Test
+        @DisplayName("Health endpoint is public and returns 200 OK")
+        void healthCheckPublic() throws Exception {
+            mockMvc.perform(get("/api/health"))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    // ==========================================
+    // 2. USER AND PROFILE TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("User and Profile")
+    class UserProfileTests {
+
+        @Test
+        @DisplayName("Search users case-insensitively without exposing sensitive fields")
+        void searchUsersCaseInsensitive() throws Exception {
+            String token = registerAndLogin("eve_online", "eve@zyra.com", "password123", "Eve Online");
+            registerAndLogin("evelyn", "evelyn@zyra.com", "password123", "Evelyn Reed");
+
+            mockMvc.perform(get("/api/users/search")
+                    .param("username", "EVE")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$[0].passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$[0].email").doesNotExist());
+        }
+
+        @Test
+        @DisplayName("Get user profile by userId")
+        void getUserProfile() throws Exception {
+            String token = registerAndLogin("frank", "frank@zyra.com", "password123", "Frank Castle");
+            String userId = getUserId("frank");
+
+            mockMvc.perform(get("/api/users/" + userId + "/profile")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(userId))
+                    .andExpect(jsonPath("$.username").value("frank"))
+                    .andExpect(jsonPath("$.displayName").value("Frank Castle"))
+                    .andExpect(jsonPath("$.followersCount").value(0))
+                    .andExpect(jsonPath("$.followingCount").value(0))
+                    .andExpect(jsonPath("$.postsCount").value(0))
+                    .andExpect(jsonPath("$.passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$.email").doesNotExist());
+        }
+
+        @Test
+        @DisplayName("Get non-existent user profile returns 404")
+        void getNonExistentUserProfile() throws Exception {
+            String token = registerAndLogin("grace", "grace@zyra.com", "password123", "Grace Hopper");
+
+            mockMvc.perform(get("/api/users/" + UUID.randomUUID() + "/profile")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("User not found"));
+        }
+
+        @Test
+        @DisplayName("Update own profile and verify changes")
+        void updateOwnProfile() throws Exception {
+            String token = registerAndLogin("heidi", "heidi@zyra.com", "password123", "Heidi V");
+            String userId = getUserId("heidi");
+
+            String updateJson = """
+                {
+                    "displayName": "Heidi Updated",
+                    "bio": "New Bio Here",
+                    "profilePictureUrl": "https://example.com/pic.jpg"
+                }
+                """;
+
+            mockMvc.perform(put("/api/users/" + userId + "/profile")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(updateJson))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.displayName").value("Heidi Updated"))
+                    .andExpect(jsonPath("$.bio").value("New Bio Here"))
+                    .andExpect(jsonPath("$.profilePictureUrl").value("https://example.com/pic.jpg"));
+        }
+
+        @Test
+        @DisplayName("Update another user's profile returns 403 Forbidden")
+        void updateAnotherUserProfileForbidden() throws Exception {
+            registerAndLogin("ivan", "ivan@zyra.com", "password123", "Ivan Drago");
+            String ivanId = getUserId("ivan");
+
+            String judyToken = registerAndLogin("judy", "judy@zyra.com", "password123", "Judy Alvarez");
+
+            String updateJson = """
+                {
+                    "displayName": "Hacked Name"
+                }
+                """;
+
+            mockMvc.perform(put("/api/users/" + ivanId + "/profile")
+                    .header("Authorization", "Bearer " + judyToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(updateJson))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("You can only update your own profile"));
+        }
+
+        @Test
+        @DisplayName("Get self profile via /api/profile")
+        void getSelfProfile() throws Exception {
+            String token = registerAndLogin("kevin", "kevin@zyra.com", "password123", "Kevin Bacon");
+
+            mockMvc.perform(get("/api/profile")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.username").value("kevin"))
+                    .andExpect(jsonPath("$.email").value("kevin@zyra.com"));
+        }
+    }
+
+    // ==========================================
+    // 3. POST TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Post Functionality")
+    class PostTests {
+
+        @Test
+        @DisplayName("Create, get, update, and delete post")
+        void postLifecycle() throws Exception {
+            String token = registerAndLogin("leo", "leo@zyra.com", "password123", "Leo Messi");
+
+            // 1. Create Post
+            String createPostJson = """
+                {
+                    "caption": "Hello world!",
+                    "imageUrl": "https://images.unsplash.com/photo-1.jpg"
+                }
+                """;
+
+            MvcResult createResult = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createPostJson))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.caption").value("Hello world!"))
+                    .andExpect(jsonPath("$.imageUrl").value("https://images.unsplash.com/photo-1.jpg"))
+                    .andExpect(jsonPath("$.username").value("leo"))
+                    .andReturn();
+
+            JsonNode postNode = objectMapper.readTree(createResult.getResponse().getContentAsString());
+            String postId = postNode.get("id").asText();
+
+            // 2. Get My Posts
+            mockMvc.perform(get("/api/posts/me")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].id").value(postId));
+
+            // 3. Update Post
+            String updatePostJson = """
+                {
+                    "caption": "Updated caption",
+                    "imageUrl": "https://images.unsplash.com/photo-updated.jpg"
+                }
+                """;
+
+            mockMvc.perform(put("/api/posts/" + postId)
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(updatePostJson))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.caption").value("Updated caption"))
+                    .andExpect(jsonPath("$.imageUrl").value("https://images.unsplash.com/photo-updated.jpg"));
+
+            // 4. Delete Post
+            mockMvc.perform(delete("/api/posts/" + postId)
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk());
+
+            // 5. Verify Post is Deleted
+            mockMvc.perform(get("/api/posts/me")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(0));
+        }
+
+        @Test
+        @DisplayName("Create post without required image returns 400")
+        void createPostMissingImageReturns400() throws Exception {
+            String token = registerAndLogin("mario", "mario@zyra.com", "password123", "Mario Bros");
+
+            String invalidJson = """
+                {
+                    "caption": "No image",
+                    "imageUrl": ""
+                }
+                """;
+
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(invalidJson))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Validation failed"));
+        }
+
+        @Test
+        @DisplayName("User cannot update another user's post (403 Forbidden)")
+        void updateAnotherUserPostForbidden() throws Exception {
+            String user1Token = registerAndLogin("user1", "user1@zyra.com", "password123", "User One");
+            String user2Token = registerAndLogin("user2", "user2@zyra.com", "password123", "User Two");
+
+            String createPostJson = """
+                {
+                    "caption": "User 1 Post",
+                    "imageUrl": "https://example.com/p1.jpg"
+                }
+                """;
+
+            MvcResult res = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + user1Token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createPostJson))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            String postId = objectMapper.readTree(res.getResponse().getContentAsString()).get("id").asText();
+
+            String updateJson = """
+                {
+                    "caption": "Malicious edit"
+                }
+                """;
+
+            mockMvc.perform(put("/api/posts/" + postId)
+                    .header("Authorization", "Bearer " + user2Token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(updateJson))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("You can only modify your own post"));
+        }
+
+        @Test
+        @DisplayName("User cannot delete another user's post (403 Forbidden)")
+        void deleteAnotherUserPostForbidden() throws Exception {
+            String user1Token = registerAndLogin("userA", "userA@zyra.com", "password123", "User A");
+            String user2Token = registerAndLogin("userB", "userB@zyra.com", "password123", "User B");
+
+            String createPostJson = """
+                {
+                    "caption": "User A Post",
+                    "imageUrl": "https://example.com/pa.jpg"
+                }
+                """;
+
+            MvcResult res = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + user1Token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createPostJson))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            String postId = objectMapper.readTree(res.getResponse().getContentAsString()).get("id").asText();
+
+            mockMvc.perform(delete("/api/posts/" + postId)
+                    .header("Authorization", "Bearer " + user2Token))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("You can only modify your own post"));
+        }
+
+        @Test
+        @DisplayName("Updating or deleting non-existent post returns 404")
+        void nonExistentPostReturns404() throws Exception {
+            String token = registerAndLogin("user_c", "uc@zyra.com", "password123", "User C");
+            UUID nonExistentId = UUID.randomUUID();
+
+            mockMvc.perform(put("/api/posts/" + nonExistentId)
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"test\"}"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Post not found"));
+
+            mockMvc.perform(delete("/api/posts/" + nonExistentId)
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Post not found"));
+        }
+    }
+
+    // ==========================================
+    // 4. LIKE TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Like Functionality")
+    class LikeTests {
+
+        @Test
+        @DisplayName("Like and unlike flow with duplicate checks and notifications")
+        void likeUnlikeFlow() throws Exception {
+            String authorToken = registerAndLogin("author1", "author1@zyra.com", "password123", "Author One");
+            String likerToken = registerAndLogin("liker1", "liker1@zyra.com", "password123", "Liker One");
+
+            // Create post by author
+            String createPostJson = """
+                {
+                    "caption": "Author post",
+                    "imageUrl": "https://example.com/post.jpg"
+                }
+                """;
+
+            MvcResult postResult = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + authorToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createPostJson))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            String postId = objectMapper.readTree(postResult.getResponse().getContentAsString()).get("id").asText();
+
+            // 1. Liker likes the post -> 200 OK, liked=true, count=1
+            mockMvc.perform(post("/api/posts/" + postId + "/like")
+                    .header("Authorization", "Bearer " + likerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.liked").value(true))
+                    .andExpect(jsonPath("$.likeCount").value(1));
+
+            // Verify notification created for author
+            mockMvc.perform(get("/api/notifications")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].type").value("LIKE"))
+                    .andExpect(jsonPath("$[0].senderUsername").value("liker1"))
+                    .andExpect(jsonPath("$[0].postId").value(postId));
+
+            // 2. Duplicate like returns 409 Conflict
+            mockMvc.perform(post("/api/posts/" + postId + "/like")
+                    .header("Authorization", "Bearer " + likerToken))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("You have already liked this post"));
+
+            // 3. Unlike post via DELETE -> 200 OK, liked=false, count=0
+            mockMvc.perform(delete("/api/posts/" + postId + "/like")
+                    .header("Authorization", "Bearer " + likerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.liked").value(false))
+                    .andExpect(jsonPath("$.likeCount").value(0));
+
+            // 4. Invalid unlike (not liked) returns 400 Bad Request
+            mockMvc.perform(delete("/api/posts/" + postId + "/like")
+                    .header("Authorization", "Bearer " + likerToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("You have not liked this post"));
+        }
+
+        @Test
+        @DisplayName("Self-like does not create notification")
+        void selfLikeNoNotification() throws Exception {
+            String token = registerAndLogin("selfliker", "self@zyra.com", "password123", "Self Liker");
+
+            String createPostJson = """
+                {
+                    "caption": "Self post",
+                    "imageUrl": "https://example.com/self.jpg"
+                }
+                """;
+
+            MvcResult postResult = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createPostJson))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            String postId = objectMapper.readTree(postResult.getResponse().getContentAsString()).get("id").asText();
+
+            mockMvc.perform(post("/api/posts/" + postId + "/like")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.liked").value(true));
+
+            // Notifications should be empty
+            mockMvc.perform(get("/api/notifications")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(0));
+        }
+
+        @Test
+        @DisplayName("Liking non-existent post returns 404")
+        void likeNonExistentPostReturns404() throws Exception {
+            String token = registerAndLogin("liker_x", "lx@zyra.com", "password123", "Liker X");
+
+            mockMvc.perform(post("/api/posts/" + UUID.randomUUID() + "/like")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Post not found"));
+        }
+    }
+
+    // ==========================================
+    // 5. COMMENT TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Comment Functionality")
+    class CommentTests {
+
+        @Test
+        @DisplayName("Add comment, get comments, delete own comment, and notifications")
+        void commentLifecycle() throws Exception {
+            String authorToken = registerAndLogin("c_author", "ca@zyra.com", "password123", "Post Author");
+            String commenterToken = registerAndLogin("c_user", "cu@zyra.com", "password123", "Commenter");
+
+            String createPostJson = """
+                {
+                    "caption": "Discuss this!",
+                    "imageUrl": "https://example.com/discuss.jpg"
+                }
+                """;
+
+            MvcResult postRes = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + authorToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createPostJson))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            String postId = objectMapper.readTree(postRes.getResponse().getContentAsString()).get("id").asText();
+
+            // 1. Add Comment
+            String commentJson = """
+                {
+                    "content": "Awesome post!"
+                }
+                """;
+
+            MvcResult commentRes = mockMvc.perform(post("/api/posts/" + postId + "/comments")
+                    .header("Authorization", "Bearer " + commenterToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(commentJson))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.content").value("Awesome post!"))
+                    .andExpect(jsonPath("$.username").value("c_user"))
+                    .andReturn();
+
+            String commentId = objectMapper.readTree(commentRes.getResponse().getContentAsString()).get("id").asText();
+
+            // Verify notification received by author
+            mockMvc.perform(get("/api/notifications")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].type").value("COMMENT"))
+                    .andExpect(jsonPath("$[0].senderUsername").value("c_user"))
+                    .andExpect(jsonPath("$[0].postId").value(postId));
+
+            // 2. Get Comments
+            mockMvc.perform(get("/api/posts/" + postId + "/comments")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].content").value("Awesome post!"));
+
+            // 3. Other user attempting to delete comment -> 403 Forbidden
+            mockMvc.perform(delete("/api/posts/" + postId + "/comments/" + commentId)
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("You are not allowed to delete this comment"));
+
+            // 4. Owner deletes comment -> 204 No Content
+            mockMvc.perform(delete("/api/posts/" + postId + "/comments/" + commentId)
+                    .header("Authorization", "Bearer " + commenterToken))
+                    .andExpect(status().isNoContent());
+
+            // 5. Verify comment deleted
+            mockMvc.perform(get("/api/posts/" + postId + "/comments")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(0));
+        }
+
+        @Test
+        @DisplayName("Empty comment returns 400 Bad Request")
+        void emptyCommentReturns400() throws Exception {
+            String token = registerAndLogin("nancy", "nancy@zyra.com", "password123", "Nancy Drew");
+
+            String postJson = """
+                {
+                    "caption": "Mystery post",
+                    "imageUrl": "https://example.com/mystery.jpg"
+                }
+                """;
+
+            MvcResult postRes = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(postJson))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            String postId = objectMapper.readTree(postRes.getResponse().getContentAsString()).get("id").asText();
+
+            String emptyComment = """
+                {
+                    "content": "   "
+                }
+                """;
+
+            mockMvc.perform(post("/api/posts/" + postId + "/comments")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(emptyComment))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Validation failed"));
+        }
+
+        @Test
+        @DisplayName("Deleting comment that belongs to a different post returns 400 Bad Request")
+        void commentOnWrongPostReturns400() throws Exception {
+            String token = registerAndLogin("author_w", "aw@zyra.com", "password123", "Author W");
+
+            // Post 1
+            MvcResult p1 = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"P1\",\"imageUrl\":\"https://img.com/p1.jpg\"}"))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            String p1Id = objectMapper.readTree(p1.getResponse().getContentAsString()).get("id").asText();
+
+            // Post 2
+            MvcResult p2 = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"P2\",\"imageUrl\":\"https://img.com/p2.jpg\"}"))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            String p2Id = objectMapper.readTree(p2.getResponse().getContentAsString()).get("id").asText();
+
+            // Comment on Post 1
+            MvcResult c1 = mockMvc.perform(post("/api/posts/" + p1Id + "/comments")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"content\":\"Comment on P1\"}"))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+            String c1Id = objectMapper.readTree(c1.getResponse().getContentAsString()).get("id").asText();
+
+            // Try to delete c1 using p2's URL
+            mockMvc.perform(delete("/api/posts/" + p2Id + "/comments/" + c1Id)
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Comment does not belong to this post"));
+        }
+    }
+
+    // ==========================================
+    // 6. FOLLOW TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Follow Functionality")
+    class FollowTests {
+
+        @Test
+        @DisplayName("Follow, duplicate follow, self-follow, unfollow, and followers/following lists")
+        void followUnfollowFlow() throws Exception {
+            String userAToken = registerAndLogin("user_alpha", "alpha@zyra.com", "password123", "Alpha");
+            String userAId = getUserId("user_alpha");
+
+            String userBToken = registerAndLogin("user_beta", "beta@zyra.com", "password123", "Beta");
+            String userBId = getUserId("user_beta");
+
+            // 1. Self-follow returns 400 Bad Request
+            mockMvc.perform(post("/api/users/" + userAId + "/follow")
+                    .header("Authorization", "Bearer " + userAToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("You cannot follow yourself"));
+
+            // 2. Alpha follows Beta -> 201 Created
+            mockMvc.perform(post("/api/users/" + userBId + "/follow")
+                    .header("Authorization", "Bearer " + userAToken))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.followerUsername").value("user_alpha"))
+                    .andExpect(jsonPath("$.followingUsername").value("user_beta"));
+
+            // Verify Beta received follow notification
+            mockMvc.perform(get("/api/notifications")
+                    .header("Authorization", "Bearer " + userBToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].type").value("FOLLOW"))
+                    .andExpect(jsonPath("$[0].senderUsername").value("user_alpha"));
+
+            // 3. Duplicate follow returns 409 Conflict
+            mockMvc.perform(post("/api/users/" + userBId + "/follow")
+                    .header("Authorization", "Bearer " + userAToken))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.message").value("You already follow this user"));
+
+            // 4. Check Followers & Following lists
+            mockMvc.perform(get("/api/users/" + userBId + "/followers")
+                    .header("Authorization", "Bearer " + userBToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].followerUsername").value("user_alpha"));
+
+            mockMvc.perform(get("/api/users/" + userAId + "/following")
+                    .header("Authorization", "Bearer " + userAToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].followingUsername").value("user_beta"));
+
+            // 5. Unfollow -> 204 No Content
+            mockMvc.perform(delete("/api/users/" + userBId + "/follow")
+                    .header("Authorization", "Bearer " + userAToken))
+                    .andExpect(status().isNoContent());
+
+            // 6. Invalid unfollow (not following) returns 400 Bad Request
+            mockMvc.perform(delete("/api/users/" + userBId + "/follow")
+                    .header("Authorization", "Bearer " + userAToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("You are not following this user"));
+        }
+    }
+
+    // ==========================================
+    // 7. NOTIFICATION TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Notification Functionality")
+    class NotificationTests {
+
+        @Test
+        @DisplayName("Mark single notification and all notifications as read")
+        void readNotificationsFlow() throws Exception {
+            String targetToken = registerAndLogin("target_user", "target@zyra.com", "password123", "Target User");
+            String targetId = getUserId("target_user");
+
+            String sender1Token = registerAndLogin("sender1", "s1@zyra.com", "password123", "Sender One");
+            String sender2Token = registerAndLogin("sender2", "s2@zyra.com", "password123", "Sender Two");
+
+            // Sender 1 follows target
+            mockMvc.perform(post("/api/users/" + targetId + "/follow")
+                    .header("Authorization", "Bearer " + sender1Token))
+                    .andExpect(status().isCreated());
+
+            // Sender 2 follows target
+            mockMvc.perform(post("/api/users/" + targetId + "/follow")
+                    .header("Authorization", "Bearer " + sender2Token))
+                    .andExpect(status().isCreated());
+
+            // Get unread notifications -> count = 2
+            MvcResult notifResult = mockMvc.perform(get("/api/notifications/unread")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(2))
+                    .andReturn();
+
+            JsonNode notifsNode = objectMapper.readTree(notifResult.getResponse().getContentAsString());
+            String notif1Id = notifsNode.get(0).get("id").asText();
+
+            // Sender 1 attempts to mark target's notification as read -> 403 Forbidden
+            mockMvc.perform(put("/api/notifications/" + notif1Id + "/read")
+                    .header("Authorization", "Bearer " + sender1Token))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("You cannot modify this notification"));
+
+            // Target marks 1 notification as read -> 200 OK
+            mockMvc.perform(put("/api/notifications/" + notif1Id + "/read")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isOk());
+
+            // Unread notifications count should now be 1
+            mockMvc.perform(get("/api/notifications/unread")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(1));
+
+            // Target marks all notifications as read -> 200 OK
+            mockMvc.perform(put("/api/notifications/read-all")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isOk());
+
+            // Unread notifications count should now be 0
+            mockMvc.perform(get("/api/notifications/unread")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(0));
+        }
+    }
+
+    // ==========================================
+    // 8. FEED TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Feed Functionality")
+    class FeedTests {
+
+        @Test
+        @DisplayName("Feed returns own posts and followed users' posts in chronological order")
+        void feedChronologicalOrder() throws Exception {
+            String userToken = registerAndLogin("main_user", "main@zyra.com", "password123", "Main User");
+            String friend1Token = registerAndLogin("friend1", "f1@zyra.com", "password123", "Friend 1");
+            String friend2Token = registerAndLogin("friend2", "f2@zyra.com", "password123", "Friend 2");
+            String strangerToken = registerAndLogin("stranger", "st@zyra.com", "password123", "Stranger");
+
+            String friend1Id = getUserId("friend1");
+            String friend2Id = getUserId("friend2");
+
+            // Main user follows friend1 and friend2 (but not stranger)
+            mockMvc.perform(post("/api/users/" + friend1Id + "/follow")
+                    .header("Authorization", "Bearer " + userToken))
+                    .andExpect(status().isCreated());
+
+            mockMvc.perform(post("/api/users/" + friend2Id + "/follow")
+                    .header("Authorization", "Bearer " + userToken))
+                    .andExpect(status().isCreated());
+
+            // Create posts:
+            // 1. Friend 1 post
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + friend1Token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"Friend 1 post\",\"imageUrl\":\"https://img.com/1.jpg\"}"))
+                    .andExpect(status().isCreated());
+
+            // 2. Main user post
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + userToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"Main user post\",\"imageUrl\":\"https://img.com/2.jpg\"}"))
+                    .andExpect(status().isCreated());
+
+            // 3. Friend 2 post
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + friend2Token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"Friend 2 post\",\"imageUrl\":\"https://img.com/3.jpg\"}"))
+                    .andExpect(status().isCreated());
+
+            // 4. Stranger post (should NOT appear in feed)
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + strangerToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"Stranger post\",\"imageUrl\":\"https://img.com/4.jpg\"}"))
+                    .andExpect(status().isCreated());
+
+            // Fetch feed for main user -> length = 3
+            mockMvc.perform(get("/api/feed")
+                    .header("Authorization", "Bearer " + userToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.length()").value(3))
+                    .andExpect(jsonPath("$[0].caption").value("Friend 2 post"))
+                    .andExpect(jsonPath("$[1].caption").value("Main user post"))
+                    .andExpect(jsonPath("$[2].caption").value("Friend 1 post"));
+        }
+    }
+
+    // ==========================================
+    // 9. ERROR HANDLING & TYPE MISMATCH TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Error Handling and Type Mismatches")
+    class ErrorHandlingTests {
+
+        @Test
+        @DisplayName("Invalid UUID format in path variable returns 400 Bad Request")
+        void invalidUuidReturns400() throws Exception {
+            String token = registerAndLogin("uuid_user", "uuid@zyra.com", "password123", "UUID User");
+
+            mockMvc.perform(get("/api/users/not-a-valid-uuid/profile")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Invalid parameter: userId"));
+        }
+
+        @Test
+        @DisplayName("Malformed JSON request body returns 400 Bad Request")
+        void malformedJsonReturns400() throws Exception {
+            String token = registerAndLogin("json_user", "json@zyra.com", "password123", "JSON User");
+
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{malformed json:::"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Malformed JSON request body"));
+        }
+    }
+}
