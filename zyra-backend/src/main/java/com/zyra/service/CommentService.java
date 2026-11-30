@@ -3,11 +3,15 @@ package com.zyra.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.zyra.dto.CommentRequest;
 import com.zyra.dto.CommentResponse;
+import com.zyra.dto.PagedResponse;
 import com.zyra.entity.Comment;
 import com.zyra.entity.Post;
 import com.zyra.entity.User;
@@ -17,6 +21,7 @@ import com.zyra.exception.ResourceNotFoundException;
 import com.zyra.repository.CommentRepository;
 import com.zyra.repository.PostRepository;
 import com.zyra.repository.UserRepository;
+import com.zyra.util.PaginationUtils;
 
 @Service
 public class CommentService {
@@ -81,21 +86,23 @@ public class CommentService {
     }
 
     // =========================
-    // GET COMMENTS
+    // GET COMMENTS (PAGINATED)
     // =========================
-    public List<CommentResponse> getComments(
-            UUID postId) {
+    public PagedResponse<CommentResponse> getComments(
+            UUID postId,
+            int page,
+            int size) {
 
-        Post post = postRepository.findById(postId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Post not found"));
+        if (!postRepository.existsById(postId)) {
+            throw new ResourceNotFoundException("Post not found");
+        }
 
-        return commentRepository
-                .findByPostOrderByCreatedAtAsc(post)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        Sort commentSort = Sort.by(Sort.Order.asc("createdAt"), Sort.Order.asc("id"));
+        Pageable pageable = PaginationUtils.createPageRequest(page, size, commentSort);
+
+        Page<Comment> commentsPage = commentRepository.findByPostId(postId, pageable);
+
+        return PagedResponse.from(commentsPage, this::mapToResponse);
     }
 
     // =========================

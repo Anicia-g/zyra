@@ -268,9 +268,10 @@ class ZyraBackendIntegrationTests {
                     .param("username", "EVE")
                     .header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(2))
-                    .andExpect(jsonPath("$[0].passwordHash").doesNotExist())
-                    .andExpect(jsonPath("$[0].email").doesNotExist());
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.content[0].passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$.content[0].email").doesNotExist());
         }
 
         @Test
@@ -358,7 +359,10 @@ class ZyraBackendIntegrationTests {
                     .header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.username").value("kevin"))
-                    .andExpect(jsonPath("$.email").value("kevin@zyra.com"));
+                    .andExpect(jsonPath("$.email").value("kevin@zyra.com"))
+                    .andExpect(jsonPath("$.followersCount").value(0))
+                    .andExpect(jsonPath("$.followingCount").value(0))
+                    .andExpect(jsonPath("$.postsCount").value(0));
         }
     }
 
@@ -399,8 +403,8 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/posts/me")
                     .header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(1))
-                    .andExpect(jsonPath("$[0].id").value(postId));
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].id").value(postId));
 
             // 3. Update Post
             String updatePostJson = """
@@ -427,7 +431,7 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/posts/me")
                     .header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(0));
+                    .andExpect(jsonPath("$.content.length()").value(0));
         }
 
         @Test
@@ -991,10 +995,10 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/notifications")
                     .header("Authorization", "Bearer " + authorToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(1))
-                    .andExpect(jsonPath("$[0].type").value("LIKE"))
-                    .andExpect(jsonPath("$[0].senderUsername").value("liker1"))
-                    .andExpect(jsonPath("$[0].postId").value(postId));
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].type").value("LIKE"))
+                    .andExpect(jsonPath("$.content[0].senderUsername").value("liker1"))
+                    .andExpect(jsonPath("$.content[0].postId").value(postId));
 
             // 2. Duplicate like returns 409 Conflict
             mockMvc.perform(post("/api/posts/" + postId + "/like")
@@ -1046,7 +1050,7 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/notifications")
                     .header("Authorization", "Bearer " + token))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(0));
+                    .andExpect(jsonPath("$.content.length()").value(0));
         }
 
         @Test
@@ -1112,17 +1116,17 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/notifications")
                     .header("Authorization", "Bearer " + authorToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(1))
-                    .andExpect(jsonPath("$[0].type").value("COMMENT"))
-                    .andExpect(jsonPath("$[0].senderUsername").value("c_user"))
-                    .andExpect(jsonPath("$[0].postId").value(postId));
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].type").value("COMMENT"))
+                    .andExpect(jsonPath("$.content[0].senderUsername").value("c_user"))
+                    .andExpect(jsonPath("$.content[0].postId").value(postId));
 
             // 2. Get Comments
             mockMvc.perform(get("/api/posts/" + postId + "/comments")
                     .header("Authorization", "Bearer " + authorToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(1))
-                    .andExpect(jsonPath("$[0].content").value("Awesome post!"));
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].content").value("Awesome post!"));
 
             // 3. Other user attempting to delete comment -> 403 Forbidden
             mockMvc.perform(delete("/api/posts/" + postId + "/comments/" + commentId)
@@ -1139,7 +1143,7 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/posts/" + postId + "/comments")
                     .header("Authorization", "Bearer " + authorToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(0));
+                    .andExpect(jsonPath("$.content.length()").value(0));
         }
 
         @Test
@@ -1250,9 +1254,9 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/notifications")
                     .header("Authorization", "Bearer " + userBToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(1))
-                    .andExpect(jsonPath("$[0].type").value("FOLLOW"))
-                    .andExpect(jsonPath("$[0].senderUsername").value("user_alpha"));
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].type").value("FOLLOW"))
+                    .andExpect(jsonPath("$.content[0].senderUsername").value("user_alpha"));
 
             // 3. Duplicate follow returns 409 Conflict
             mockMvc.perform(post("/api/users/" + userBId + "/follow")
@@ -1264,14 +1268,14 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/users/" + userBId + "/followers")
                     .header("Authorization", "Bearer " + userBToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(1))
-                    .andExpect(jsonPath("$[0].followerUsername").value("user_alpha"));
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].followerUsername").value("user_alpha"));
 
             mockMvc.perform(get("/api/users/" + userAId + "/following")
                     .header("Authorization", "Bearer " + userAToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(1))
-                    .andExpect(jsonPath("$[0].followingUsername").value("user_beta"));
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].followingUsername").value("user_beta"));
 
             // 5. Unfollow -> 204 No Content
             mockMvc.perform(delete("/api/users/" + userBId + "/follow")
@@ -1316,11 +1320,11 @@ class ZyraBackendIntegrationTests {
             MvcResult notifResult = mockMvc.perform(get("/api/notifications/unread")
                     .header("Authorization", "Bearer " + targetToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(2))
+                    .andExpect(jsonPath("$.content.length()").value(2))
                     .andReturn();
 
             JsonNode notifsNode = objectMapper.readTree(notifResult.getResponse().getContentAsString());
-            String notif1Id = notifsNode.get(0).get("id").asText();
+            String notif1Id = notifsNode.get("content").get(0).get("id").asText();
 
             // Sender 1 attempts to mark target's notification as read -> 403 Forbidden
             mockMvc.perform(put("/api/notifications/" + notif1Id + "/read")
@@ -1337,7 +1341,7 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/notifications/unread")
                     .header("Authorization", "Bearer " + targetToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(1));
+                    .andExpect(jsonPath("$.content.length()").value(1));
 
             // Target marks all notifications as read -> 200 OK
             mockMvc.perform(put("/api/notifications/read-all")
@@ -1348,7 +1352,7 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/notifications/unread")
                     .header("Authorization", "Bearer " + targetToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(0));
+                    .andExpect(jsonPath("$.content.length()").value(0));
         }
     }
 
@@ -1412,10 +1416,11 @@ class ZyraBackendIntegrationTests {
             mockMvc.perform(get("/api/feed")
                     .header("Authorization", "Bearer " + userToken))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.length()").value(3))
-                    .andExpect(jsonPath("$[0].caption").value("Friend 2 post"))
-                    .andExpect(jsonPath("$[1].caption").value("Main user post"))
-                    .andExpect(jsonPath("$[2].caption").value("Friend 1 post"));
+                    .andExpect(jsonPath("$.content.length()").value(3))
+                    .andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.content[0].caption").value("Friend 2 post"))
+                    .andExpect(jsonPath("$.content[1].caption").value("Main user post"))
+                    .andExpect(jsonPath("$.content[2].caption").value("Friend 1 post"));
         }
     }
 
@@ -1448,6 +1453,477 @@ class ZyraBackendIntegrationTests {
                     .content("{malformed json:::"))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value("Malformed JSON request body"));
+        }
+    }
+
+    // ==========================================
+    // 10. COLLECTION PAGINATION & SCALABILITY TESTS (PHASE 11B)
+    // ==========================================
+    @Nested
+    @DisplayName("Collection Pagination and Scalability (Phase 11B)")
+    class CollectionPaginationAndScalabilityTests {
+
+        @Test
+        @DisplayName("Feed pagination: navigation, boundary conditions, and parameter validation")
+        void feedPaginationAndLimits() throws Exception {
+            String readerToken = registerAndLogin("feed_reader", "reader@zyra.com", "password123", "Feed Reader");
+            String authorToken = registerAndLogin("feed_author", "author@zyra.com", "password123", "Feed Author");
+            String authorId = getUserId("feed_author");
+
+            // Reader follows author
+            mockMvc.perform(post("/api/users/" + authorId + "/follow")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isCreated());
+
+            // Author creates 5 posts
+            for (int i = 1; i <= 5; i++) {
+                mockMvc.perform(post("/api/posts")
+                        .header("Authorization", "Bearer " + authorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"Feed Post " + i + "\",\"imageUrl\":\"https://img.com/f" + i + ".jpg\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            // Default pagination: page 0, size 20 -> all 5 posts
+            mockMvc.perform(get("/api/feed")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(5))
+                    .andExpect(jsonPath("$.page").value(0))
+                    .andExpect(jsonPath("$.size").value(20))
+                    .andExpect(jsonPath("$.totalElements").value(5))
+                    .andExpect(jsonPath("$.totalPages").value(1))
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(true))
+                    .andExpect(jsonPath("$.hasNext").value(false))
+                    .andExpect(jsonPath("$.hasPrevious").value(false));
+
+            // Page 0, size 2 -> 2 posts, totalPages 3, first=true, last=false
+            mockMvc.perform(get("/api/feed")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(5))
+                    .andExpect(jsonPath("$.totalPages").value(3))
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(false))
+                    .andExpect(jsonPath("$.hasNext").value(true))
+                    .andExpect(jsonPath("$.hasPrevious").value(false));
+
+            // Page 1, size 2 -> 2 posts, first=false, last=false
+            mockMvc.perform(get("/api/feed")
+                    .param("page", "1")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.first").value(false))
+                    .andExpect(jsonPath("$.last").value(false))
+                    .andExpect(jsonPath("$.hasNext").value(true))
+                    .andExpect(jsonPath("$.hasPrevious").value(true));
+
+            // Page 2, size 2 -> 1 post, first=false, last=true
+            mockMvc.perform(get("/api/feed")
+                    .param("page", "2")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.first").value(false))
+                    .andExpect(jsonPath("$.last").value(true))
+                    .andExpect(jsonPath("$.hasNext").value(false))
+                    .andExpect(jsonPath("$.hasPrevious").value(true));
+
+            // Out-of-range page 5, size 2 -> 0 posts
+            mockMvc.perform(get("/api/feed")
+                    .param("page", "5")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(0));
+
+            // Validation: negative page -> 400
+            mockMvc.perform(get("/api/feed")
+                    .param("page", "-1")
+                    .param("size", "20")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page index must not be less than zero"));
+
+            // Validation: zero size -> 400
+            mockMvc.perform(get("/api/feed")
+                    .param("page", "0")
+                    .param("size", "0")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not be less than one"));
+
+            // Validation: oversize > 100 -> 400
+            mockMvc.perform(get("/api/feed")
+                    .param("page", "0")
+                    .param("size", "101")
+                    .header("Authorization", "Bearer " + readerToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not exceed 100"));
+        }
+
+        @Test
+        @DisplayName("My Posts pagination: deterministic sort and parameter limits")
+        void myPostsPaginationAndLimits() throws Exception {
+            String token = registerAndLogin("myposts_user", "myposts@zyra.com", "password123", "My Posts User");
+
+            for (int i = 1; i <= 4; i++) {
+                mockMvc.perform(post("/api/posts")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"My Post " + i + "\",\"imageUrl\":\"https://img.com/mp" + i + ".jpg\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            // Page 0, size 2 -> 2 posts, newest first
+            mockMvc.perform(get("/api/posts/me")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(4))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(false))
+                    .andExpect(jsonPath("$.content[0].caption").value("My Post 4"));
+
+            // Page 1, size 2 -> last page
+            mockMvc.perform(get("/api/posts/me")
+                    .param("page", "1")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.first").value(false))
+                    .andExpect(jsonPath("$.last").value(true));
+
+            // Negative page -> 400
+            mockMvc.perform(get("/api/posts/me")
+                    .param("page", "-1")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page index must not be less than zero"));
+
+            // Oversize -> 400
+            mockMvc.perform(get("/api/posts/me")
+                    .param("size", "101")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not exceed 100"));
+        }
+
+        @Test
+        @DisplayName("Comments pagination: chronological conversation order and boundary handling")
+        void commentsPaginationAndChronologicalOrder() throws Exception {
+            String authorToken = registerAndLogin("post_owner", "owner@zyra.com", "password123", "Post Owner");
+            String commenterToken = registerAndLogin("commenter_x", "cx@zyra.com", "password123", "Commenter X");
+
+            MvcResult postRes = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + authorToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"Discussion Post\",\"imageUrl\":\"https://img.com/disc.jpg\"}"))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            String postId = objectMapper.readTree(postRes.getResponse().getContentAsString()).get("id").asText();
+
+            // Add 4 sequential comments
+            for (int i = 1; i <= 4; i++) {
+                mockMvc.perform(post("/api/posts/" + postId + "/comments")
+                        .header("Authorization", "Bearer " + commenterToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"Comment " + i + "\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            // Page 0, size 2 -> chronological order: Comment 1, Comment 2
+            mockMvc.perform(get("/api/posts/" + postId + "/comments")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(4))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.content[0].content").value("Comment 1"))
+                    .andExpect(jsonPath("$.content[1].content").value("Comment 2"));
+
+            // Page 1, size 2 -> Comment 3, Comment 4
+            mockMvc.perform(get("/api/posts/" + postId + "/comments")
+                    .param("page", "1")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.content[0].content").value("Comment 3"))
+                    .andExpect(jsonPath("$.content[1].content").value("Comment 4"))
+                    .andExpect(jsonPath("$.last").value(true));
+
+            // Out-of-range page -> empty content
+            mockMvc.perform(get("/api/posts/" + postId + "/comments")
+                    .param("page", "10")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(0));
+
+            // Non-existent post -> 404
+            mockMvc.perform(get("/api/posts/" + UUID.randomUUID() + "/comments")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Post not found"));
+
+            // Invalid size -> 400
+            mockMvc.perform(get("/api/posts/" + postId + "/comments")
+                    .param("size", "0")
+                    .header("Authorization", "Bearer " + authorToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not be less than one"));
+        }
+
+        @Test
+        @DisplayName("Followers and Following pagination: boundaries and 404 for missing target")
+        void followersAndFollowingPagination() throws Exception {
+            String leaderToken = registerAndLogin("leader_u", "leader@zyra.com", "password123", "Leader");
+            String leaderId = getUserId("leader_u");
+
+            // 3 followers follow leader
+            for (int i = 1; i <= 3; i++) {
+                String fToken = registerAndLogin("follower_" + i, "f" + i + "@zyra.com", "password123", "Follower " + i);
+                mockMvc.perform(post("/api/users/" + leaderId + "/follow")
+                        .header("Authorization", "Bearer " + fToken))
+                        .andExpect(status().isCreated());
+            }
+
+            // Get followers: page 0, size 2 -> 2 followers, totalPages 2
+            mockMvc.perform(get("/api/users/" + leaderId + "/followers")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + leaderToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(false));
+
+            // Get followers: page 1, size 2 -> 1 follower, last=true
+            mockMvc.perform(get("/api/users/" + leaderId + "/followers")
+                    .param("page", "1")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + leaderToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.first").value(false))
+                    .andExpect(jsonPath("$.last").value(true));
+
+            // Get following: follower_1 follows leader
+            String follower1Id = getUserId("follower_1");
+            mockMvc.perform(get("/api/users/" + follower1Id + "/following")
+                    .header("Authorization", "Bearer " + leaderToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.totalElements").value(1))
+                    .andExpect(jsonPath("$.content[0].followingUsername").value("leader_u"));
+
+            // Non-existent user followers -> 404
+            mockMvc.perform(get("/api/users/" + UUID.randomUUID() + "/followers")
+                    .header("Authorization", "Bearer " + leaderToken))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("User not found"));
+
+            // Non-existent user following -> 404
+            mockMvc.perform(get("/api/users/" + UUID.randomUUID() + "/following")
+                    .header("Authorization", "Bearer " + leaderToken))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("User not found"));
+
+            // Oversize size > 100 -> 400
+            mockMvc.perform(get("/api/users/" + leaderId + "/followers")
+                    .param("size", "105")
+                    .header("Authorization", "Bearer " + leaderToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not exceed 100"));
+        }
+
+        @Test
+        @DisplayName("Notifications pagination: all and unread endpoints with boundaries")
+        void notificationsPaginationAndLimits() throws Exception {
+            String targetToken = registerAndLogin("notif_target_u", "target_n@zyra.com", "password123", "Target N");
+            String targetId = getUserId("notif_target_u");
+
+            // 3 actors follow target -> 3 FOLLOW notifications
+            for (int i = 1; i <= 3; i++) {
+                String actorToken = registerAndLogin("actor_n" + i, "actor" + i + "@zyra.com", "password123", "Actor " + i);
+                mockMvc.perform(post("/api/users/" + targetId + "/follow")
+                        .header("Authorization", "Bearer " + actorToken))
+                        .andExpect(status().isCreated());
+            }
+
+            // GET /api/notifications: page 0, size 2 -> 2 items, total 3
+            mockMvc.perform(get("/api/notifications")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(false));
+
+            // GET /api/notifications/unread: page 0, size 2 -> 2 items, total 3
+            mockMvc.perform(get("/api/notifications/unread")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.totalPages").value(2));
+
+            // Negative page index -> 400
+            mockMvc.perform(get("/api/notifications")
+                    .param("page", "-2")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page index must not be less than zero"));
+
+            // Oversize on unread -> 400
+            mockMvc.perform(get("/api/notifications/unread")
+                    .param("size", "101")
+                    .header("Authorization", "Bearer " + targetToken))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not exceed 100"));
+        }
+
+        @Test
+        @DisplayName("User search pagination: alphabetical sorting and empty query handling")
+        void userSearchPaginationAndAlphaOrder() throws Exception {
+            String token = registerAndLogin("query_caller", "caller@zyra.com", "password123", "Caller");
+
+            registerAndLogin("search_charlie", "sc@zyra.com", "password123", "Charlie");
+            registerAndLogin("search_alice", "sa@zyra.com", "password123", "Alice");
+            registerAndLogin("search_bob", "sb@zyra.com", "password123", "Bob");
+
+            // Page 0, size 2 -> sorted alphabetically: alice, bob
+            mockMvc.perform(get("/api/users/search")
+                    .param("username", "search_")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.totalPages").value(2))
+                    .andExpect(jsonPath("$.content[0].username").value("search_alice"))
+                    .andExpect(jsonPath("$.content[1].username").value("search_bob"));
+
+            // Page 1, size 2 -> charlie
+            mockMvc.perform(get("/api/users/search")
+                    .param("username", "search_")
+                    .param("page", "1")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.content[0].username").value("search_charlie"))
+                    .andExpect(jsonPath("$.last").value(true));
+
+            // Empty query -> empty page
+            mockMvc.perform(get("/api/users/search")
+                    .param("username", "")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(0))
+                    .andExpect(jsonPath("$.totalElements").value(0));
+
+            // Oversize -> 400
+            mockMvc.perform(get("/api/users/search")
+                    .param("username", "search_")
+                    .param("size", "101")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not exceed 100"));
+        }
+
+        @Test
+        @DisplayName("Profile architecture consolidation: privacy boundaries and social metrics")
+        void profileConsolidationAndPrivacy() throws Exception {
+            String ownerToken = registerAndLogin("priv_owner", "priv_owner@zyra.com", "password123", "Private Owner");
+            String ownerId = getUserId("priv_owner");
+
+            String viewerToken = registerAndLogin("priv_viewer", "viewer@zyra.com", "password123", "Viewer");
+
+            // Owner creates a post
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + ownerToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"Owner post\",\"imageUrl\":\"https://img.com/op.jpg\"}"))
+                    .andExpect(status().isCreated());
+
+            // Viewer follows owner
+            mockMvc.perform(post("/api/users/" + ownerId + "/follow")
+                    .header("Authorization", "Bearer " + viewerToken))
+                    .andExpect(status().isCreated());
+
+            // 1. GET /api/profile (self / private profile)
+            mockMvc.perform(get("/api/profile")
+                    .header("Authorization", "Bearer " + ownerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.username").value("priv_owner"))
+                    .andExpect(jsonPath("$.email").value("priv_owner@zyra.com"))
+                    .andExpect(jsonPath("$.status").value("ACTIVE"))
+                    .andExpect(jsonPath("$.createdAt").exists())
+                    .andExpect(jsonPath("$.postsCount").value(1))
+                    .andExpect(jsonPath("$.followersCount").value(1))
+                    .andExpect(jsonPath("$.followingCount").value(0));
+
+            // 2. GET /api/users/{userId}/profile (public profile)
+            mockMvc.perform(get("/api/users/" + ownerId + "/profile")
+                    .header("Authorization", "Bearer " + viewerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.username").value("priv_owner"))
+                    .andExpect(jsonPath("$.displayName").value("Private Owner"))
+                    .andExpect(jsonPath("$.postsCount").value(1))
+                    .andExpect(jsonPath("$.followersCount").value(1))
+                    .andExpect(jsonPath("$.followingCount").value(0))
+                    // Sensitive fields strictly excluded
+                    .andExpect(jsonPath("$.email").doesNotExist())
+                    .andExpect(jsonPath("$.status").doesNotExist())
+                    .andExpect(jsonPath("$.passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$.password").doesNotExist());
+
+            // 3. PUT /api/users/{userId}/profile (owner update) -> 200 OK
+            String updateJson = """
+                {
+                    "displayName": "Updated Owner Name",
+                    "bio": "Updated bio text"
+                }
+                """;
+            mockMvc.perform(put("/api/users/" + ownerId + "/profile")
+                    .header("Authorization", "Bearer " + ownerToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(updateJson))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.displayName").value("Updated Owner Name"))
+                    .andExpect(jsonPath("$.bio").value("Updated bio text"));
+
+            // 4. PUT /api/users/{userId}/profile (non-owner update) -> 403 Forbidden
+            mockMvc.perform(put("/api/users/" + ownerId + "/profile")
+                    .header("Authorization", "Bearer " + viewerToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(updateJson))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.message").value("You can only update your own profile"));
         }
     }
 }

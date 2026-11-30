@@ -79,20 +79,19 @@ public class PostService {
     }
 
     // =========================
-    // GET MY POSTS
+    // GET MY POSTS (PAGINATED)
     // =========================
-    public List<PostResponse> getMyPosts(String username) {
+    public PagedResponse<PostResponse> getMyPosts(String username, int page, int size) {
 
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() ->
                         new ResourceNotFoundException(
                                 "User not found"));
 
-        return postRepository
-                .findByAuthorOrderByCreatedAtDesc(user)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        Pageable pageable = PaginationUtils.createPageRequest(page, size);
+        Page<Post> postsPage = postRepository.findByAuthor(user, pageable);
+
+        return PagedResponse.from(postsPage, this::mapToResponse);
     }
 
     // =========================

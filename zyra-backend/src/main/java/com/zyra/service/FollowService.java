@@ -3,10 +3,13 @@ package com.zyra.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.zyra.dto.FollowResponse;
+import com.zyra.dto.PagedResponse;
 import com.zyra.entity.Follow;
 import com.zyra.entity.User;
 import com.zyra.exception.BadRequestException;
@@ -14,6 +17,7 @@ import com.zyra.exception.ConflictException;
 import com.zyra.exception.ResourceNotFoundException;
 import com.zyra.repository.FollowRepository;
 import com.zyra.repository.UserRepository;
+import com.zyra.util.PaginationUtils;
 
 @Service
 public class FollowService {
@@ -109,35 +113,33 @@ public class FollowService {
     }
 
     // =========================
-    // GET FOLLOWERS
+    // GET FOLLOWERS (PAGINATED)
     // =========================
-    public List<FollowResponse> getFollowers(UUID userId) {
+    public PagedResponse<FollowResponse> getFollowers(UUID userId, int page, int size) {
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found"));
 
-        return followRepository
-                .findByFollowing(user)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        Pageable pageable = PaginationUtils.createPageRequest(page, size);
+        Page<Follow> followPage = followRepository.findByFollowing(user, pageable);
+
+        return PagedResponse.from(followPage, this::mapToResponse);
     }
 
     // =========================
-    // GET FOLLOWING
+    // GET FOLLOWING (PAGINATED)
     // =========================
-    public List<FollowResponse> getFollowing(UUID userId) {
+    public PagedResponse<FollowResponse> getFollowing(UUID userId, int page, int size) {
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found"));
 
-        return followRepository
-                .findByFollower(user)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        Pageable pageable = PaginationUtils.createPageRequest(page, size);
+        Page<Follow> followPage = followRepository.findByFollower(user, pageable);
+
+        return PagedResponse.from(followPage, this::mapToResponse);
     }
 
     // =========================

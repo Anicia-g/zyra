@@ -1,15 +1,17 @@
 package com.zyra.service;
 
-import java.util.List;
-
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import com.zyra.dto.FeedResponse;
+import com.zyra.dto.PagedResponse;
 import com.zyra.entity.Post;
 import com.zyra.entity.User;
 import com.zyra.exception.ResourceNotFoundException;
 import com.zyra.repository.PostRepository;
 import com.zyra.repository.UserRepository;
+import com.zyra.util.PaginationUtils;
 
 @Service
 public class FeedService {
@@ -25,18 +27,16 @@ public class FeedService {
         this.userRepository = userRepository;
     }
 
-    public List<FeedResponse> getFeed(String username) {
+    public PagedResponse<FeedResponse> getFeed(String username, int page, int size) {
 
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found"));
 
-        List<Post> posts =
-                postRepository.findFeedPosts(user.getId());
+        Pageable pageable = PaginationUtils.createPageRequest(page, size);
+        Page<Post> posts = postRepository.findFeedPosts(user.getId(), pageable);
 
-        return posts.stream()
-                .map(this::mapToResponse)
-                .toList();
+        return PagedResponse.from(posts, this::mapToResponse);
     }
 
     private FeedResponse mapToResponse(Post post) {
@@ -54,4 +54,3 @@ public class FeedService {
                 .build();
     }
 }
-

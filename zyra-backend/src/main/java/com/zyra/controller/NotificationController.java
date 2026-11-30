@@ -9,9 +9,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.zyra.dto.NotificationResponse;
+import com.zyra.dto.PagedResponse;
 import com.zyra.service.NotificationService;
 
 @RestController
@@ -26,26 +28,36 @@ public class NotificationController {
         this.notificationService = notificationService;
     }
 
-    // GET ALL NOTIFICATIONS
+    // GET ALL NOTIFICATIONS (PAGINATED)
     @GetMapping
-    public ResponseEntity<List<NotificationResponse>>
-            getNotifications(Principal principal) {
+    public ResponseEntity<PagedResponse<NotificationResponse>>
+            getNotifications(
+                    Principal principal,
+                    @RequestParam(defaultValue = "0") int page,
+                    @RequestParam(defaultValue = "20") int size) {
 
         return ResponseEntity.ok(
                 notificationService.getNotifications(
-                        principal.getName()
+                        principal.getName(),
+                        page,
+                        size
                 )
         );
     }
 
-    // GET UNREAD NOTIFICATIONS
+    // GET UNREAD NOTIFICATIONS (PAGINATED)
     @GetMapping("/unread")
-    public ResponseEntity<List<NotificationResponse>>
-            getUnreadNotifications(Principal principal) {
+    public ResponseEntity<PagedResponse<NotificationResponse>>
+            getUnreadNotifications(
+                    Principal principal,
+                    @RequestParam(defaultValue = "0") int page,
+                    @RequestParam(defaultValue = "20") int size) {
 
         return ResponseEntity.ok(
                 notificationService.getUnreadNotifications(
-                        principal.getName()
+                        principal.getName(),
+                        page,
+                        size
                 )
         );
     }

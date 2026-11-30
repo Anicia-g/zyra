@@ -12,10 +12,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.zyra.dto.CommentRequest;
 import com.zyra.dto.CommentResponse;
+import com.zyra.dto.PagedResponse;
 import com.zyra.service.CommentService;
 
 import jakarta.validation.Valid;
@@ -51,14 +53,16 @@ public class CommentController {
     }
 
     // =========================
-    // GET COMMENTS
+    // GET COMMENTS (PAGINATED)
     // =========================
     @GetMapping("/{postId}/comments")
-    public ResponseEntity<List<CommentResponse>> getComments(
-            @PathVariable UUID postId) {
+    public ResponseEntity<PagedResponse<CommentResponse>> getComments(
+            @PathVariable UUID postId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
 
         return ResponseEntity.ok(
-                commentService.getComments(postId)
+                commentService.getComments(postId, page, size)
         );
     }
 

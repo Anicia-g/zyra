@@ -11,9 +11,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.zyra.dto.FollowResponse;
+import com.zyra.dto.PagedResponse;
 import com.zyra.service.FollowService;
 
 @RestController
@@ -56,23 +58,27 @@ public class FollowController {
         return ResponseEntity.noContent().build();
     }
 
-    // GET FOLLOWERS
+    // GET FOLLOWERS (PAGINATED)
     @GetMapping("/{userId}/followers")
-    public ResponseEntity<List<FollowResponse>> getFollowers(
-            @PathVariable UUID userId) {
+    public ResponseEntity<PagedResponse<FollowResponse>> getFollowers(
+            @PathVariable UUID userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
 
         return ResponseEntity.ok(
-                followService.getFollowers(userId)
+                followService.getFollowers(userId, page, size)
         );
     }
 
-    // GET FOLLOWING
+    // GET FOLLOWING (PAGINATED)
     @GetMapping("/{userId}/following")
-    public ResponseEntity<List<FollowResponse>> getFollowing(
-            @PathVariable UUID userId) {
+    public ResponseEntity<PagedResponse<FollowResponse>> getFollowing(
+            @PathVariable UUID userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
 
         return ResponseEntity.ok(
-                followService.getFollowing(userId)
+                followService.getFollowing(userId, page, size)
         );
     }
 }

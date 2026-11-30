@@ -13,9 +13,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.zyra.dto.CreatePostRequest;
+import com.zyra.dto.PagedResponse;
 import com.zyra.dto.PostResponse;
 import com.zyra.dto.PostUpdateRequest;
 import com.zyra.service.PostService;
@@ -51,15 +53,19 @@ public class PostController {
     }
 
     // =========================
-    // GET MY POSTS
+    // GET MY POSTS (PAGINATED)
     // =========================
     @GetMapping("/me")
-    public ResponseEntity<List<PostResponse>> getMyPosts(
-            Principal principal) {
+    public ResponseEntity<PagedResponse<PostResponse>> getMyPosts(
+            Principal principal,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
 
         return ResponseEntity.ok(
                 postService.getMyPosts(
-                        principal.getName()
+                        principal.getName(),
+                        page,
+                        size
                 )
         );
     }

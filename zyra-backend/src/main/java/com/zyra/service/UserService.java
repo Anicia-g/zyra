@@ -2,12 +2,16 @@ package com.zyra.service;
 
 import java.util.List;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.zyra.dto.LoginRequest;
 import com.zyra.dto.LoginResponse;
+import com.zyra.dto.PagedResponse;
 import com.zyra.dto.RegisterRequest;
 import com.zyra.dto.UserSearchResponse;
 import com.zyra.entity.User;
@@ -15,6 +19,7 @@ import com.zyra.exception.ConflictException;
 import com.zyra.exception.UnauthorizedException;
 import com.zyra.repository.UserRepository;
 import com.zyra.security.JwtService;
+import com.zyra.util.PaginationUtils;
 
 @Service
 public class UserService {
@@ -102,25 +107,29 @@ public class UserService {
     }
 
     // =========================
-    // SEARCH USERS
+    // SEARCH USERS (PAGINATED)
     // =========================
-    public List<UserSearchResponse> searchUsers(String username) {
+    public PagedResponse<UserSearchResponse> searchUsers(String username, int page, int size) {
+
+        Sort sort = Sort.by(Sort.Order.asc("username"), Sort.Order.asc("id"));
+        Pageable pageable = PaginationUtils.createPageRequest(page, size, sort);
 
         if (username == null || username.trim().isEmpty()) {
-            return List.of();
+            return PagedResponse.from(Page.empty(pageable), this::mapToSearchResponse);
         }
 
-        return userRepository
-                .findByUsernameContainingIgnoreCase(username.trim())
-                .stream()
-                .map(user -> UserSearchResponse.builder()
-                        .id(user.getId())
-                        .username(user.getUsername())
-                        .displayName(user.getDisplayName())
-                        .profilePictureUrl(
-                                user.getProfilePictureUrl()
-                        )
-                        .build())
-                .toList();
+        Page<User> usersPage = userRepository
+                .findByUsernameContainingIgnoreCase(username.trim(), pageable);
+
+        return PagedResponse.from(usersPage, this::mapToSearchResponse);
+    }
+
+    private UserSearchResponse mapToSearchResponse(User user) {
+        return UserSearchResponse.builder()
+                .id(user.getId())
+                .username(user.getUsername())
+                .displayName(user.getDisplayName())
+                .profilePictureUrl(user.getProfilePictureUrl())
+                .build();
     }
 }

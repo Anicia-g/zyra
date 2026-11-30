@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.zyra.dto.ProfileResponse;
 import com.zyra.dto.ProfileUpdateRequest;
 import com.zyra.dto.UserProfileResponse;
 import com.zyra.entity.User;
@@ -31,7 +32,38 @@ public class UserProfileService {
         this.postRepository = postRepository;
     }
 
-    // GET PROFILE
+    // GET SELF PROFILE (FULL PRIVATE PROFILE WITH SOCIAL METRICS)
+    public ProfileResponse getSelfProfile(String username) {
+
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("User not found"));
+
+        long followersCount =
+                followRepository.countByFollowing(user);
+
+        long followingCount =
+                followRepository.countByFollower(user);
+
+        long postsCount =
+                postRepository.countByAuthor(user);
+
+        return ProfileResponse.builder()
+                .id(user.getId())
+                .username(user.getUsername())
+                .email(user.getEmail())
+                .displayName(user.getDisplayName())
+                .bio(user.getBio())
+                .profilePictureUrl(user.getProfilePictureUrl())
+                .status(user.getStatus())
+                .createdAt(user.getCreatedAt())
+                .followersCount(followersCount)
+                .followingCount(followingCount)
+                .postsCount(postsCount)
+                .build();
+    }
+
+    // GET PUBLIC PROFILE
     public UserProfileResponse getProfile(UUID userId) {
 
         User user = userRepository.findById(userId)

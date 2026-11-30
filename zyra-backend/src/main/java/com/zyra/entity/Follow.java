@@ -9,6 +9,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
@@ -25,7 +26,11 @@ import lombok.Setter;
     name = "follows",
     uniqueConstraints = @UniqueConstraint(
         columnNames = {"follower_id", "following_id"}
-    )
+    ),
+    indexes = {
+        @Index(name = "idx_follows_following_created", columnList = "following_id, created_at"),
+        @Index(name = "idx_follows_follower_created", columnList = "follower_id, created_at")
+    }
 )
 @Getter
 @Setter

@@ -3,10 +3,13 @@ package com.zyra.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.zyra.dto.NotificationResponse;
+import com.zyra.dto.PagedResponse;
 import com.zyra.entity.Notification;
 import com.zyra.entity.NotificationType;
 import com.zyra.entity.Post;
@@ -15,6 +18,7 @@ import com.zyra.exception.ForbiddenException;
 import com.zyra.exception.ResourceNotFoundException;
 import com.zyra.repository.NotificationRepository;
 import com.zyra.repository.UserRepository;
+import com.zyra.util.PaginationUtils;
 
 @Service
 public class NotificationService {
@@ -30,35 +34,38 @@ public class NotificationService {
         this.userRepository = userRepository;
     }
 
-    // GET ALL NOTIFICATIONS
-    public List<NotificationResponse> getNotifications(
-            String username) {
+    // GET ALL NOTIFICATIONS (PAGINATED)
+    public PagedResponse<NotificationResponse> getNotifications(
+            String username,
+            int page,
+            int size) {
 
         User recipient = userRepository.findByUsername(username)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found"));
 
-        return notificationRepository
-                .findByRecipientOrderByCreatedAtDesc(recipient)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        Pageable pageable = PaginationUtils.createPageRequest(page, size);
+        Page<Notification> notificationPage =
+                notificationRepository.findByRecipient(recipient, pageable);
+
+        return PagedResponse.from(notificationPage, this::mapToResponse);
     }
 
-    // GET UNREAD NOTIFICATIONS
-    public List<NotificationResponse> getUnreadNotifications(
-            String username) {
+    // GET UNREAD NOTIFICATIONS (PAGINATED)
+    public PagedResponse<NotificationResponse> getUnreadNotifications(
+            String username,
+            int page,
+            int size) {
 
         User recipient = userRepository.findByUsername(username)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("User not found"));
 
-        return notificationRepository
-                .findByRecipientAndIsReadFalseOrderByCreatedAtDesc(
-                        recipient)
-                .stream()
-                .map(this::mapToResponse)
-                .toList();
+        Pageable pageable = PaginationUtils.createPageRequest(page, size);
+        Page<Notification> notificationPage =
+                notificationRepository.findByRecipientAndIsReadFalse(recipient, pageable);
+
+        return PagedResponse.from(notificationPage, this::mapToResponse);
     }
 
     // MARK ONE NOTIFICATION AS READ
