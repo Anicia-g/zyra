@@ -128,6 +128,30 @@ class ZyraBackendIntegrationTests {
         }
 
         @Test
+        @DisplayName("Registration response never exposes passwordHash or credentials")
+        void registrationResponseNeverExposesPasswordHash() throws Exception {
+            String registerJson = """
+                {
+                    "username": "secure_user",
+                    "email": "secure@zyra.com",
+                    "password": "SuperSecretPassword123!",
+                    "displayName": "Secure User"
+                }
+                """;
+
+            mockMvc.perform(post("/api/auth/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(registerJson))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.id").exists())
+                    .andExpect(jsonPath("$.username").value("secure_user"))
+                    .andExpect(jsonPath("$.email").value("secure@zyra.com"))
+                    .andExpect(jsonPath("$.displayName").value("Secure User"))
+                    .andExpect(jsonPath("$.passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$.password").doesNotExist());
+        }
+
+        @Test
         @DisplayName("Register duplicate username returns 409 Conflict")
         void duplicateUsernameReturns409() throws Exception {
             registerAndLogin("bob", "bob@zyra.com", "password123", "Bob Smith");
@@ -507,6 +531,422 @@ class ZyraBackendIntegrationTests {
                     .header("Authorization", "Bearer " + token))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.message").value("Post not found"));
+        }
+    }
+
+    // ==========================================
+    // 3B. POST RETRIEVAL AND PAGINATION TESTS
+    // ==========================================
+    @Nested
+    @DisplayName("Post Retrieval and Pagination")
+    class PostRetrievalAndPaginationTests {
+
+        // --- Single Post Retrieval (1-4) ---
+
+        @Test
+        @DisplayName("Existing post returns 200 with full post details")
+        void getPostByIdSuccess() throws Exception {
+            String token = registerAndLogin("retrieval_user", "retrieval@zyra.com", "password123", "Retrieval User");
+
+            String createPostJson = """
+                {
+                    "caption": "Single post retrieval test",
+                    "imageUrl": "https://example.com/single.jpg"
+                }
+                """;
+
+            MvcResult res = mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(createPostJson))
+                    .andExpect(status().isCreated())
+                    .andReturn();
+
+            String postId = objectMapper.readTree(res.getResponse().getContentAsString()).get("id").asText();
+
+            mockMvc.perform(get("/api/posts/" + postId)
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(postId))
+                    .andExpect(jsonPath("$.caption").value("Single post retrieval test"))
+                    .andExpect(jsonPath("$.imageUrl").value("https://example.com/single.jpg"))
+                    .andExpect(jsonPath("$.username").value("retrieval_user"))
+                    .andExpect(jsonPath("$.displayName").value("Retrieval User"))
+                    .andExpect(jsonPath("$.createdAt").exists())
+                    .andExpect(jsonPath("$.passwordHash").doesNotExist())
+                    .andExpect(jsonPath("$.email").doesNotExist());
+        }
+
+        @Test
+        @DisplayName("Nonexistent post returns 404")
+        void getPostByIdNonExistentReturns404() throws Exception {
+            String token = registerAndLogin("retrieval_user2", "retrieval2@zyra.com", "password123", "Retrieval User 2");
+
+            mockMvc.perform(get("/api/posts/" + UUID.randomUUID())
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("Post not found"));
+        }
+
+        @Test
+        @DisplayName("Invalid post UUID format returns 400 Bad Request")
+        void getPostByIdInvalidUuidReturns400() throws Exception {
+            String token = registerAndLogin("retrieval_user3", "retrieval3@zyra.com", "password123", "Retrieval User 3");
+
+            mockMvc.perform(get("/api/posts/not-a-valid-uuid")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Invalid parameter: id"));
+        }
+
+        @Test
+        @DisplayName("Unauthenticated single post retrieval returns 401 Unauthorized")
+        void getPostByIdUnauthenticatedReturns401() throws Exception {
+            mockMvc.perform(get("/api/posts/" + UUID.randomUUID()))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        // --- User-Specific Posts (5-10) ---
+
+        @Test
+        @DisplayName("Existing user's posts are returned in paginated format")
+        void getUserPostsSuccess() throws Exception {
+            String token = registerAndLogin("author_user", "author@zyra.com", "password123", "Author User");
+            String userId = getUserId("author_user");
+
+            for (int i = 1; i <= 2; i++) {
+                mockMvc.perform(post("/api/posts")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"Post " + i + "\",\"imageUrl\":\"https://img.com/" + i + ".jpg\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.page").value(0))
+                    .andExpect(jsonPath("$.size").value(20))
+                    .andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.totalPages").value(1))
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(true))
+                    .andExpect(jsonPath("$.hasNext").value(false))
+                    .andExpect(jsonPath("$.hasPrevious").value(false));
+        }
+
+        @Test
+        @DisplayName("User posts query excludes posts belonging to other users")
+        void getUserPostsExcludesOtherUsers() throws Exception {
+            String tokenA = registerAndLogin("user_alpha", "alpha@zyra.com", "password123", "Alpha");
+            String tokenB = registerAndLogin("user_beta", "beta@zyra.com", "password123", "Beta");
+            String userIdA = getUserId("user_alpha");
+
+            // Alpha creates 2 posts
+            for (int i = 1; i <= 2; i++) {
+                mockMvc.perform(post("/api/posts")
+                        .header("Authorization", "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"Alpha " + i + "\",\"imageUrl\":\"https://img.com/a" + i + ".jpg\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            // Beta creates 1 post
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + tokenB)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"Beta 1\",\"imageUrl\":\"https://img.com/b1.jpg\"}"))
+                    .andExpect(status().isCreated());
+
+            mockMvc.perform(get("/api/users/" + userIdA + "/posts")
+                    .header("Authorization", "Bearer " + tokenB))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.content[0].username").value("user_alpha"))
+                    .andExpect(jsonPath("$.content[1].username").value("user_alpha"));
+        }
+
+        @Test
+        @DisplayName("Existing user with no posts returns 200 with empty content")
+        void getUserPostsEmptyForUserWithNoPosts() throws Exception {
+            String token = registerAndLogin("empty_poster", "empty@zyra.com", "password123", "Empty Poster");
+            String userId = getUserId("empty_poster");
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(0))
+                    .andExpect(jsonPath("$.totalElements").value(0))
+                    .andExpect(jsonPath("$.totalPages").value(0))
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(true))
+                    .andExpect(jsonPath("$.hasNext").value(false))
+                    .andExpect(jsonPath("$.hasPrevious").value(false));
+        }
+
+        @Test
+        @DisplayName("Nonexistent user returns 404 for posts query")
+        void getUserPostsNonExistentUserReturns404() throws Exception {
+            String token = registerAndLogin("query_user", "query@zyra.com", "password123", "Query User");
+
+            mockMvc.perform(get("/api/users/" + UUID.randomUUID() + "/posts")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.message").value("User not found"));
+        }
+
+        @Test
+        @DisplayName("Invalid user UUID format returns 400 Bad Request")
+        void getUserPostsInvalidUuidReturns400() throws Exception {
+            String token = registerAndLogin("query_user2", "query2@zyra.com", "password123", "Query User 2");
+
+            mockMvc.perform(get("/api/users/not-a-valid-uuid/posts")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Invalid parameter: userId"));
+        }
+
+        @Test
+        @DisplayName("Unauthenticated user posts request returns 401 Unauthorized")
+        void getUserPostsUnauthenticatedReturns401() throws Exception {
+            mockMvc.perform(get("/api/users/" + UUID.randomUUID() + "/posts"))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        // --- Pagination Mechanics (11-20) ---
+
+        @Test
+        @DisplayName("Default page and size query parameters")
+        void paginationDefaultPageAndSize() throws Exception {
+            String token = registerAndLogin("page_user", "page@zyra.com", "password123", "Page User");
+            String userId = getUserId("page_user");
+
+            for (int i = 1; i <= 3; i++) {
+                mockMvc.perform(post("/api/posts")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"P " + i + "\",\"imageUrl\":\"https://img.com/" + i + ".jpg\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.page").value(0))
+                    .andExpect(jsonPath("$.size").value(20))
+                    .andExpect(jsonPath("$.totalElements").value(3))
+                    .andExpect(jsonPath("$.totalPages").value(1))
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(true));
+        }
+
+        @Test
+        @DisplayName("Custom page and size parameters slice results correctly")
+        void paginationCustomPageAndSize() throws Exception {
+            String token = registerAndLogin("custom_page", "custom@zyra.com", "password123", "Custom Page");
+            String userId = getUserId("custom_page");
+
+            for (int i = 1; i <= 5; i++) {
+                mockMvc.perform(post("/api/posts")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"Post " + i + "\",\"imageUrl\":\"https://img.com/" + i + ".jpg\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "1")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.page").value(1))
+                    .andExpect(jsonPath("$.size").value(2))
+                    .andExpect(jsonPath("$.totalElements").value(5))
+                    .andExpect(jsonPath("$.totalPages").value(3))
+                    .andExpect(jsonPath("$.content.length()").value(2))
+                    .andExpect(jsonPath("$.first").value(false))
+                    .andExpect(jsonPath("$.last").value(false))
+                    .andExpect(jsonPath("$.hasNext").value(true))
+                    .andExpect(jsonPath("$.hasPrevious").value(true));
+        }
+
+        @Test
+        @DisplayName("Negative page index returns 400 Bad Request")
+        void paginationNegativePageReturns400() throws Exception {
+            String token = registerAndLogin("neg_page", "negp@zyra.com", "password123", "Neg Page");
+            String userId = getUserId("neg_page");
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "-1")
+                    .param("size", "20")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page index must not be less than zero"));
+        }
+
+        @Test
+        @DisplayName("Zero size returns 400 Bad Request")
+        void paginationZeroSizeReturns400() throws Exception {
+            String token = registerAndLogin("zero_size", "zerosize@zyra.com", "password123", "Zero Size");
+            String userId = getUserId("zero_size");
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "0")
+                    .param("size", "0")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not be less than one"));
+        }
+
+        @Test
+        @DisplayName("Negative size returns 400 Bad Request")
+        void paginationNegativeSizeReturns400() throws Exception {
+            String token = registerAndLogin("neg_size", "negsize@zyra.com", "password123", "Neg Size");
+            String userId = getUserId("neg_size");
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "0")
+                    .param("size", "-5")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not be less than one"));
+        }
+
+        @Test
+        @DisplayName("Size exceeding 100 returns 400 Bad Request")
+        void paginationSizeExceedingMaxReturns400() throws Exception {
+            String token = registerAndLogin("large_size", "large@zyra.com", "password123", "Large Size");
+            String userId = getUserId("large_size");
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "0")
+                    .param("size", "101")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("Page size must not exceed 100"));
+        }
+
+        @Test
+        @DisplayName("Maximum size of 100 is accepted")
+        void paginationMaxSize100Accepted() throws Exception {
+            String token = registerAndLogin("max_size", "max@zyra.com", "password123", "Max Size");
+            String userId = getUserId("max_size");
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "0")
+                    .param("size", "100")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.size").value(100));
+        }
+
+        @Test
+        @DisplayName("Out of range page returns empty content with correct total elements")
+        void paginationOutOfRangePageReturnsEmptyContent() throws Exception {
+            String token = registerAndLogin("out_range", "out@zyra.com", "password123", "Out Range");
+            String userId = getUserId("out_range");
+
+            mockMvc.perform(post("/api/posts")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"caption\":\"Sole Post\",\"imageUrl\":\"https://img.com/sole.jpg\"}"))
+                    .andExpect(status().isCreated());
+
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "10")
+                    .param("size", "20")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(0))
+                    .andExpect(jsonPath("$.totalElements").value(1))
+                    .andExpect(jsonPath("$.totalPages").value(1))
+                    .andExpect(jsonPath("$.page").value(10))
+                    .andExpect(jsonPath("$.first").value(false))
+                    .andExpect(jsonPath("$.last").value(true))
+                    .andExpect(jsonPath("$.hasNext").value(false))
+                    .andExpect(jsonPath("$.hasPrevious").value(true));
+        }
+
+        @Test
+        @DisplayName("Pagination metadata correctly reflects page state")
+        void paginationMetadataAccurate() throws Exception {
+            String token = registerAndLogin("meta_user", "meta@zyra.com", "password123", "Meta User");
+            String userId = getUserId("meta_user");
+
+            for (int i = 1; i <= 5; i++) {
+                mockMvc.perform(post("/api/posts")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"Meta " + i + "\",\"imageUrl\":\"https://img.com/m" + i + ".jpg\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            // Page 0 (size 2) -> first: true, last: false, hasNext: true, hasPrevious: false
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.first").value(true))
+                    .andExpect(jsonPath("$.last").value(false))
+                    .andExpect(jsonPath("$.hasNext").value(true))
+                    .andExpect(jsonPath("$.hasPrevious").value(false))
+                    .andExpect(jsonPath("$.totalElements").value(5))
+                    .andExpect(jsonPath("$.totalPages").value(3));
+
+            // Page 2 (size 2, last element) -> first: false, last: true, hasNext: false, hasPrevious: true
+            mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "2")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.length()").value(1))
+                    .andExpect(jsonPath("$.first").value(false))
+                    .andExpect(jsonPath("$.last").value(true))
+                    .andExpect(jsonPath("$.hasNext").value(false))
+                    .andExpect(jsonPath("$.hasPrevious").value(true));
+        }
+
+        @Test
+        @DisplayName("Deterministic sorting with id tie-breaker prevents duplicates across pages")
+        void paginationDeterministicSortingIdenticalTimestamps() throws Exception {
+            String token = registerAndLogin("tie_user", "tie@zyra.com", "password123", "Tie User");
+            String userId = getUserId("tie_user");
+
+            for (int i = 1; i <= 4; i++) {
+                mockMvc.perform(post("/api/posts")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caption\":\"Tie " + i + "\",\"imageUrl\":\"https://img.com/t" + i + ".jpg\"}"))
+                        .andExpect(status().isCreated());
+            }
+
+            MvcResult page0Result = mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "0")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andReturn();
+
+            MvcResult page1Result = mockMvc.perform(get("/api/users/" + userId + "/posts")
+                    .param("page", "1")
+                    .param("size", "2")
+                    .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andReturn();
+
+            JsonNode page0Node = objectMapper.readTree(page0Result.getResponse().getContentAsString()).get("content");
+            JsonNode page1Node = objectMapper.readTree(page1Result.getResponse().getContentAsString()).get("content");
+
+            String p0_0 = page0Node.get(0).get("id").asText();
+            String p0_1 = page0Node.get(1).get("id").asText();
+            String p1_0 = page1Node.get(0).get("id").asText();
+            String p1_1 = page1Node.get(1).get("id").asText();
+
+            java.util.Set<String> uniqueIds = new java.util.HashSet<>(java.util.List.of(p0_0, p0_1, p1_0, p1_1));
+            org.junit.jupiter.api.Assertions.assertEquals(4, uniqueIds.size(), "All 4 posts across pages must be distinct");
         }
     }
 

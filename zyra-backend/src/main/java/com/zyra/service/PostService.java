@@ -3,10 +3,13 @@ package com.zyra.service;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.zyra.dto.CreatePostRequest;
+import com.zyra.dto.PagedResponse;
 import com.zyra.dto.PostResponse;
 import com.zyra.dto.PostUpdateRequest;
 import com.zyra.entity.Post;
@@ -19,6 +22,7 @@ import com.zyra.repository.LikeRepository;
 import com.zyra.repository.NotificationRepository;
 import com.zyra.repository.PostRepository;
 import com.zyra.repository.UserRepository;
+import com.zyra.util.PaginationUtils;
 
 @Service
 public class PostService {
@@ -182,6 +186,37 @@ public class PostService {
             throw new ForbiddenException(
                     "You can only modify your own post");
         }
+    }
+
+    // =========================
+    // GET POST BY ID
+    // =========================
+    public PostResponse getPostById(UUID postId) {
+
+        Post post = postRepository.findWithAuthorById(postId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException(
+                                "Post not found"));
+
+        return mapToResponse(post);
+    }
+
+    // =========================
+    // GET USER POSTS (PAGINATED)
+    // =========================
+    public PagedResponse<PostResponse> getUserPosts(
+            UUID userId,
+            int page,
+            int size) {
+
+        if (!userRepository.existsById(userId)) {
+            throw new ResourceNotFoundException("User not found");
+        }
+
+        Pageable pageable = PaginationUtils.createPageRequest(page, size);
+        Page<Post> postsPage = postRepository.findByAuthorId(userId, pageable);
+
+        return PagedResponse.from(postsPage, this::mapToResponse);
     }
 
     // =========================

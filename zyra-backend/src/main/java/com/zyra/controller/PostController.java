@@ -65,6 +65,18 @@ public class PostController {
     }
 
     // =========================
+    // GET POST BY ID
+    // =========================
+    @GetMapping("/{id}")
+    public ResponseEntity<PostResponse> getPostById(
+            @PathVariable UUID id) {
+
+        return ResponseEntity.ok(
+                postService.getPostById(id)
+        );
+    }
+
+    // =========================
     // UPDATE POST
     // =========================
     @PutMapping("/{id}")

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.zyra.dto.LoginRequest;
 import com.zyra.dto.LoginResponse;
 import com.zyra.dto.RegisterRequest;
+import com.zyra.dto.RegisterResponse;
 import com.zyra.entity.User;
 import com.zyra.service.UserService;
 
@@ -29,14 +30,14 @@ public class AuthController {
 
     // REGISTER
     @PostMapping("/register")
-    public ResponseEntity<User> register(
+    public ResponseEntity<RegisterResponse> register(
             @Valid @RequestBody RegisterRequest request) {
 
         User user = userService.registerUser(request);
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body(user);
+                .body(RegisterResponse.from(user));
     }
 
     // LOGIN
